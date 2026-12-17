@@ -30,11 +30,14 @@ public class MainActivity extends Activity {
           return new WebResourceResponse(type, "UTF-8", getAssets().open(name));
         } catch (Exception e) { return null; }
       }
+      @Override public boolean shouldOverrideUrlLoading(WebView v, WebResourceRequest req) {
+        if (req.getUrl().toString().startsWith(BASE)) return false;
+        try { startActivity(new Intent(Intent.ACTION_VIEW, req.getUrl())); } catch (Exception e) { }
+        return true;
+      }
       @Override public void onPageFinished(WebView v, String url) {
         if (opened == null) return;
-        v.evaluateJavascript("say('جاري فتح الملف…');fetch('open.pdf').then(r=>r.arrayBuffer())"
-          + ".then(b=>pdfjsLib.getDocument({data:b}).promise).then(d=>{doc=d;return show(1)})"
-          + ".catch(()=>say('تعذّر فتح الملف'))", null);
+        v.evaluateJavascript("fetch('open.pdf').then(r=>r.arrayBuffer()).then(load)", null);
       }
     });
     web.setWebChromeClient(new WebChromeClient() {
