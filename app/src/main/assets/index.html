@@ -1,0 +1,82 @@
+<!doctype html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>عارض الرسومات</title>
+<meta name="claude:search" content="عارض ملفات PDF للرسومات الهندسية على الموبايل. تفتح ملفًا من جهازك وتكبّره بإصبعين وتختار خطوطًا رفيعة. PDF drawing viewer with deep zoom and thin lines.">
+<style>
+:root{--bg:#dfe5ea;--bar:#17324d;--ink:#17324d;--on:#fff;--hi:#ffc53d;color-scheme:light;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){--bg:#0e1b28;--bar:#1d3b59;--ink:#e6eef5;color-scheme:dark}}
+:root[data-theme="dark"]{--bg:#0e1b28;--bar:#1d3b59;--ink:#e6eef5;color-scheme:dark}
+html,body{height:100%;margin:0;overflow:hidden}
+body{background:var(--bg);color:var(--ink);font:16px system-ui,sans-serif;display:flex;flex-direction:column}
+#stage{flex:1;position:relative;overflow:hidden;touch-action:none}
+canvas{position:absolute;left:0;top:0;transform-origin:0 0}
+#msg{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;text-align:center;padding:24px;line-height:1.8;pointer-events:none}
+nav{background:var(--bar);color:var(--on);display:flex;gap:6px;padding:8px;align-items:center;justify-content:space-between;flex-wrap:wrap}
+button,label{font:inherit;color:inherit;background:transparent;border:1px solid #fff6;border-radius:6px;min-width:44px;min-height:44px;padding:0 10px;display:inline-flex;align-items:center;justify-content:center}
+label{background:var(--hi);color:#17324d;border-color:var(--hi);font-weight:700}
+[aria-pressed="true"]{background:#fff;color:#17324d}
+input{position:absolute;opacity:0;width:1px}
+label:focus-within{outline:3px solid #fff}
+#info{font-size:13px;width:100%;text-align:center}
+</style>
+</head>
+<body>
+<div id="stage"><canvas id="view"></canvas><div id="msg">افتح ملف الرسمة من زر «فتح»<br>كبّر بإصبعين وحرّك بإصبع<br>الملف بيفضل على جهازك</div></div>
+<nav>
+<label>فتح<input type="file" id="file" accept="application/pdf,.pdf"></label>
+<button id="thin" aria-pressed="true">خطوط رفيعة</button>
+<button id="fit">ملء الشاشة</button>
+<button id="prev" aria-label="الصفحة السابقة">السابقة</button>
+<button id="next" aria-label="الصفحة التالية">التالية</button>
+<div id="info" role="status"></div>
+</nav>
+<script src="pdf.min.js"></script>
+<script src="pdf.worker.min.js"></script>
+<script>
+const $=id=>document.getElementById(id),cv=$('view'),st=$('stage'),msg=$('msg');
+let doc,page,num=1,s=1,x=0,y=0,drawn={s:1,x:0,y:0},task,timer,thin=true,fitS=1,job=0;
+const dpr=Math.min(devicePixelRatio||1,3);
+function say(t){msg.textContent=t;msg.style.display=t?'flex':'none'}
+function info(){if(doc)$('info').textContent=`صفحة ${num} من ${doc.numPages}، الزوم ${Math.round(s/fitS*100)}%`}
+async function render(){
+  if(!page)return;
+  const id=++job;if(task)task.cancel();
+  const v={s,x,y},off=document.createElement('canvas');
+  off.width=st.clientWidth*dpr;off.height=st.clientHeight*dpr;
+  const c=off.getContext('2d');
+  if(thin){const stroke=c.stroke;c.stroke=function(...a){const m=this.getTransform(),k=Math.sqrt(Math.abs(m.a*m.d-m.b*m.c))||1,w=this.lineWidth;this.lineWidth=Math.min(w,1/k);stroke.apply(this,a);this.lineWidth=w}}
+  c.fillStyle='#fff';c.fillRect(0,0,off.width,off.height);
+  task=page.render({canvasContext:c,viewport:page.getViewport({scale:v.s,offsetX:v.x,offsetY:v.y}),transform:[dpr,0,0,dpr,0,0]});
+  try{await task.promise}catch(e){if(e.name!=='RenderingCancelledException')say('تعذّر رسم الصفحة. جرّب ملفًا آخر.');return}
+  if(id!==job)return;
+  cv.width=off.width;cv.height=off.height;cv.style.width=st.clientWidth+'px';cv.style.height=st.clientHeight+'px';
+  cv.getContext('2d').drawImage(off,0,0);drawn=v;move();say('');
+}
+function move(){const k=s/drawn.s;cv.style.transform=`translate(${x-drawn.x*k}px,${y-drawn.y*k}px) scale(${k})`;info()}
+function later(){clearTimeout(timer);timer=setTimeout(render,180)}
+function fit(){if(!page)return;const v=page.getViewport({scale:1});s=fitS=Math.min(st.clientWidth/v.width,st.clientHeight/v.height);x=(st.clientWidth-v.width*s)/2;y=(st.clientHeight-v.height*s)/2;move();render()}
+async function show(n){if(!doc||n<1||n>doc.numPages)return;num=n;page=await doc.getPage(n);fit()}
+$('file').onchange=async e=>{const f=e.target.files[0];if(!f)return;say('جاري فتح الملف…');
+  try{doc=await pdfjsLib.getDocument({data:await f.arrayBuffer()}).promise;await show(1)}
+  catch(err){say(err.name==='PasswordException'?'الملف محمي بكلمة سر. افتح نسخة من غير حماية.':'تعذّر فتح الملف. تأكد إنه PDF سليم.')}
+  e.target.value=''};
+$('thin').onclick=e=>{thin=!thin;e.currentTarget.setAttribute('aria-pressed',thin);render()};
+$('fit').onclick=fit;$('prev').onclick=()=>show(num-1);$('next').onclick=()=>show(num+1);
+const p=new Map();
+function zoom(k,cx,cy){const n=Math.max(fitS*.5,Math.min(fitS*200,s*k));k=n/s;x=cx-(cx-x)*k;y=cy-(cy-y)*k;s=n}
+st.onpointerdown=e=>{st.setPointerCapture(e.pointerId);p.set(e.pointerId,e)};
+st.onpointermove=e=>{const old=p.get(e.pointerId);if(!old||!page)return;
+  const before=[...p.values()];p.set(e.pointerId,e);const after=[...p.values()],r=st.getBoundingClientRect();
+  if(after.length===1){x+=e.clientX-old.clientX;y+=e.clientY-old.clientY}
+  else{const d=a=>Math.hypot(a[0].clientX-a[1].clientX,a[0].clientY-a[1].clientY),mx=a=>(a[0].clientX+a[1].clientX)/2,my=a=>(a[0].clientY+a[1].clientY)/2;
+    x+=mx(after)-mx(before);y+=my(after)-my(before);zoom(d(after)/(d(before)||1),mx(after)-r.left,my(after)-r.top)}
+  move();later()};
+st.onpointerup=st.onpointercancel=e=>p.delete(e.pointerId);
+st.onwheel=e=>{e.preventDefault();const r=st.getBoundingClientRect();zoom(Math.exp(-e.deltaY*.002),e.clientX-r.left,e.clientY-r.top);move();later()};
+addEventListener('resize',later);
+</script>
+</body>
+</html>
