@@ -17,7 +17,12 @@ header{direction:ltr;display:flex;justify-content:space-between;align-items:cent
 #menu>*{display:block;width:100%;box-sizing:border-box;padding:14px;background:none;border:0;color:inherit;font:inherit;text-align:right}
 [hidden]{display:none!important}
 #stage{flex:1;position:relative;overflow:hidden;touch-action:none}
-canvas{position:absolute;left:0;transform-origin:0 0}
+canvas{position:absolute;left:0;top:0;width:100%;height:100%}
+#tabs{display:flex;gap:4px;overflow-x:auto;background:#17324d;color:#fff;padding:0 6px 4px;flex:none}
+.tab{display:flex;flex:none;border-radius:8px;background:#ffffff22}
+.tab.on{background:#fff;color:#17324d}
+.tab button,#tabs label{background:none;border:0;color:inherit;font:inherit;min-height:40px;padding:0 12px;display:flex;align-items:center}
+.tab button:first-child{max-width:140px;display:block;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
 #home{position:absolute;inset:0;overflow:auto;display:flex;flex-direction:column;align-items:center;gap:14px;padding:32px 24px;touch-action:auto}
 #home img{width:170px;height:170px}
 .btn{width:100%;max-width:300px;box-sizing:border-box;padding:13px;border-radius:8px;border:1px solid var(--fg);text-align:center;color:inherit;text-decoration:none}
@@ -28,6 +33,7 @@ input{display:none}
 </head>
 <body>
 <header><span>EME PDF Viewer</span><button id="dots" aria-label="القايمة" aria-expanded="false">⋮</button></header>
+<div id="tabs" hidden></div>
 <div id="menu" hidden>
 <label for="file">فتح ملف</label>
 <button id="thin" aria-pressed="true">✓ خطوط رفيعة</button>
@@ -42,70 +48,85 @@ input{display:none}
 </div>
 <div id="msg" role="status" hidden></div>
 </div>
-<input type="file" id="file" accept="application/pdf,.pdf">
+<input type="file" id="file" accept="application/pdf,.pdf" multiple>
 <script src="pdf.min.js"></script>
 <script src="pdf.worker.min.js"></script>
 <script>
-const $=id=>document.getElementById(id),cv=$('view'),st=$('stage'),menu=$('menu');
+const $=id=>document.getElementById(id),cv=$('view'),st=$('stage'),menu=$('menu'),g=cv.getContext('2d');
 const GAP=34,dpr=Math.min(devicePixelRatio||1,2.5);
-let doc,pages=[],maxW=1,s=1,x=0,y=0,minS=1,thin=true,drawn={s:1,x:0,y:0,m:0},busy=false,dirty=false,timer;
-function say(t){$('msg').textContent=t;$('msg').hidden=!t}
-async function load(data){
+let tabs=[],t=null,thin=true,sharp=null,gen=0,task=null,timer,raf=0,fling=0;
+function say(m){$('msg').textContent=m;$('msg').hidden=!m}
+async function load(data,name){
   say('جاري فتح الملف…');
-  try{const d=await pdfjsLib.getDocument({data}).promise,list=[];let top=0,w=1;
-    for(let i=1;i<=d.numPages;i++){const p=await d.getPage(i),v=p.getViewport({scale:1});list.push({p,w:v.width,h:v.height,top});top+=v.height;w=Math.max(w,v.width)}
-    doc=d;pages=list;maxW=w;$('home').hidden=true;s=minS=st.clientWidth/maxW;x=0;y=0;say('');draw()
+  try{const doc=await pdfjsLib.getDocument({data}).promise,pages=[];let top=0,maxW=1;
+    for(let i=1;i<=doc.numPages;i++){const p=await doc.getPage(i),v=p.getViewport({scale:1});pages.push({p,w:v.width,h:v.height,top});top+=v.height;maxW=Math.max(maxW,v.width)}
+    const tab={name:name||'ملف',doc,pages,maxW,x:0,y:0};tabs.push(tab);say('');select(tab);
+    tab.s=tab.min=st.clientWidth/maxW;update()
   }catch(e){say(e.name==='PasswordException'?'الملف محمي بكلمة سر':'تعذّر فتح الملف. تأكد إنه PDF سليم.')}
 }
-const px=(p,S,X)=>X+(maxW-p.w)*S/2,py=(p,i,S,Y)=>Y+p.top*S+i*GAP;
-function clamp(){const n=pages.length,l=pages[n-1],H=l.top*s+l.h*s+n*GAP,W=maxW*s,cw=st.clientWidth,ch=st.clientHeight;
-  x=W<=cw?(cw-W)/2:Math.min(0,Math.max(cw-W,x));y=H<=ch?0:Math.min(0,Math.max(ch-H,y))}
-async function draw(){
-  if(!doc)return;
-  if(busy){dirty=true;return}
-  busy=true;clamp();
-  const v={s,x,y,m:Math.round(st.clientHeight*.4)},cw=st.clientWidth,ch=st.clientHeight+2*v.m;
-  const off=document.createElement('canvas');off.width=cw*dpr;off.height=ch*dpr;
-  const g=off.getContext('2d');g.scale(dpr,dpr);
-  try{for(let i=0;i<pages.length;i++){
-    const p=pages[i],L=px(p,v.s,v.x),T=py(p,i,v.s,v.y)+v.m,w=p.w*v.s,h=p.h*v.s;
-    if(T>ch||T+h+GAP<0)continue;
-    g.fillStyle=getComputedStyle(document.body).color;g.font='14px system-ui';g.textAlign='center';g.textBaseline='middle';g.direction='rtl';
-    g.fillText(`صفحة ${i+1} من ${pages.length}`,cw/2,T+h+GAP/2);
-    const a=Math.max(0,L),b=Math.max(0,T),rw=Math.min(cw,L+w)-a,rh=Math.min(ch,T+h)-b;
-    if(rw<1||rh<1)continue;
-    const c=document.createElement('canvas');c.width=Math.ceil(rw*dpr);c.height=Math.ceil(rh*dpr);
-    const cx=c.getContext('2d');
-    if(thin){const stroke=cx.stroke;cx.stroke=function(...q){const m=this.getTransform(),k=Math.sqrt(Math.abs(m.a*m.d-m.b*m.c))||1,lw=this.lineWidth;this.lineWidth=Math.min(lw,1/k);stroke.apply(this,q);this.lineWidth=lw}}
-    await p.p.render({canvasContext:cx,viewport:p.p.getViewport({scale:v.s,offsetX:L-a,offsetY:T-b}),transform:[dpr,0,0,dpr,0,0]}).promise;
-    g.drawImage(c,a,b,c.width/dpr,c.height/dpr);
-  }
-  cv.width=off.width;cv.height=off.height;cv.style.width=cw+'px';cv.style.height=ch+'px';cv.style.top=-v.m+'px';
-  cv.getContext('2d').drawImage(off,0,0);drawn=v;move();
-  }catch(e){say('تعذّر رسم الصفحة')}
-  busy=false;if(dirty){dirty=false;draw()}
+function select(tab){t=tab;sharp=null;cancelAnimationFrame(fling);$('home').hidden=!!t;tabbar();update()}
+function closeTab(tab){const i=tabs.indexOf(tab);tabs.splice(i,1);tab.doc.destroy();if(tab===t)select(tabs[i]||tabs[i-1]||null);else tabbar()}
+function tabbar(){const b=$('tabs');b.hidden=!tabs.length;b.textContent='';
+  for(const tab of tabs){const d=document.createElement('div');d.className=tab===t?'tab on':'tab';
+    const n=document.createElement('button');n.textContent=tab.name;n.onclick=()=>select(tab);
+    const c=document.createElement('button');c.textContent='×';c.setAttribute('aria-label','قفل '+tab.name);c.onclick=()=>closeTab(tab);
+    d.append(n,c);b.append(d)}
+  const add=document.createElement('label');add.htmlFor='file';add.textContent='+';b.append(add)}
+const px=(p,s,x)=>x+(t.maxW-p.w)*s/2,py=(p,i)=>t.y+p.top*t.s+i*GAP;
+function clamp(){const n=t.pages.length,l=t.pages[n-1],H=(l.top+l.h)*t.s+n*GAP,W=t.maxW*t.s,cw=st.clientWidth,ch=st.clientHeight;
+  t.x=W<=cw?(cw-W)/2:Math.min(0,Math.max(cw-W,t.x));t.y=H<=ch?0:Math.min(0,Math.max(ch-H,t.y))}
+function visible(extra){const out=[];t.pages.forEach((p,i)=>{const T=py(p,i);if(T<st.clientHeight+extra&&T+p.h*t.s+GAP>-extra)out.push([p,i])});return out}
+function paint(){raf=0;
+  const cw=st.clientWidth,ch=st.clientHeight,W=Math.round(cw*dpr),H=Math.round(ch*dpr);
+  if(cv.width!==W||cv.height!==H){cv.width=W;cv.height=H}
+  g.setTransform(dpr,0,0,dpr,0,0);g.clearRect(0,0,cw,ch);if(!t)return;
+  g.font='14px system-ui';g.textAlign='center';g.textBaseline='middle';g.direction='rtl';
+  for(const [p,i] of visible(0)){const L=px(p,t.s,t.x),T=py(p,i),h=p.h*t.s;
+    g.fillStyle='#fff';g.fillRect(L,T,p.w*t.s,h);if(p.base)g.drawImage(p.base,L,T,p.w*t.s,h);
+    g.fillStyle=getComputedStyle(document.body).color;g.fillText(`صفحة ${i+1} من ${t.pages.length}`,cw/2,T+h+GAP/2)}
+  if(sharp){const k=t.s/sharp.s;for(const q of sharp.items){const p=t.pages[q.i];g.drawImage(q.c,px(p,t.s,t.x)+q.x*k,py(p,q.i)+q.y*k,q.w*k,q.h*k)}}
 }
-function move(){const k=s/drawn.s;cv.style.transform=`translate(${x-drawn.x*k}px,${y-drawn.y*k+drawn.m*(1-k)}px) scale(${k})`}
-function later(){clearTimeout(timer);timer=setTimeout(draw,120)}
-function zoom(k,cx,cy){const n=Math.max(minS*.5,Math.min(minS*200,s*k));k=n/s;x=cx-(cx-x)*k;y=cy-(cy-y)*k;s=n}
-const pts=new Map();
-st.onpointerdown=e=>{if(!doc)return;st.setPointerCapture(e.pointerId);pts.set(e.pointerId,e)};
-st.onpointermove=e=>{const old=pts.get(e.pointerId);if(!old)return;
+function stop(){gen++;clearTimeout(timer);if(task)task.cancel();task=null}
+function update(){stop();if(t&&t.s){clamp();timer=setTimeout(refine,180)}if(!raf)raf=requestAnimationFrame(paint)}
+async function draw(p,w,h,scale,ox,oy){
+  const c=document.createElement('canvas');c.width=Math.ceil(w*dpr);c.height=Math.ceil(h*dpr);const x=c.getContext('2d');
+  if(thin){const stroke=x.stroke;x.stroke=function(...q){const m=this.getTransform(),k=Math.sqrt(Math.abs(m.a*m.d-m.b*m.c))||1,lw=this.lineWidth;this.lineWidth=Math.min(lw,1/k);stroke.apply(this,q);this.lineWidth=lw}}
+  task=p.p.render({canvasContext:x,viewport:p.p.getViewport({scale,offsetX:ox,offsetY:oy}),transform:[dpr,0,0,dpr,0,0]});
+  await task.promise;return c}
+async function base(p){if(p.base)return;const s=Math.min(st.clientWidth/p.w,1600/p.h);p.base=await draw(p,p.w*s,p.h*s,s,0,0)}
+async function refine(){const id=gen,tab=t,s=t.s,cw=st.clientWidth,ch=st.clientHeight,items=[];
+  try{
+    for(const [p] of visible(0)){await base(p);if(id!==gen)return;paint()}
+    for(const [p,i] of visible(0)){const L=px(p,s,tab.x),T=py(p,i),a=Math.max(0,L),b=Math.max(0,T),w=Math.min(cw,L+p.w*s)-a,h=Math.min(ch,T+p.h*s)-b;
+      if(w<1||h<1)continue;const c=await draw(p,w,h,s,L-a,T-b);if(id!==gen)return;items.push({i,c,x:a-L,y:b-T,w:c.width/dpr,h:c.height/dpr})}
+    sharp={s,items};paint();
+    const near=visible(ch*2).map(v=>v[0]);
+    for(const d of tabs)for(const p of d.pages)if(!near.includes(p))p.base=null;
+    for(const p of near){await base(p);if(id!==gen)return}
+  }catch(e){if(e.name!=='RenderingCancelledException')say('تعذّر رسم الصفحة')}
+}
+function zoom(k,cx,cy){const n=Math.max(t.min*.5,Math.min(t.min*200,t.s*k));k=n/t.s;t.x=cx-(cx-t.x)*k;t.y=cy-(cy-t.y)*k;t.s=n}
+const pts=new Map();let vx=0,vy=0,last=0;
+st.onpointerdown=e=>{if(!t)return;cancelAnimationFrame(fling);stop();st.setPointerCapture(e.pointerId);pts.set(e.pointerId,e);vx=vy=0;last=e.timeStamp};
+st.onpointermove=e=>{const old=pts.get(e.pointerId);if(!old||!t)return;
   const b=[...pts.values()];pts.set(e.pointerId,e);const a=[...pts.values()],r=st.getBoundingClientRect();
-  if(a.length===1){x+=e.clientX-old.clientX;y+=e.clientY-old.clientY}
+  if(a.length===1){const dx=e.clientX-old.clientX,dy=e.clientY-old.clientY,dt=Math.max(8,e.timeStamp-last);t.x+=dx;t.y+=dy;vx=dx/dt;vy=dy/dt;last=e.timeStamp}
   else{const d=q=>Math.hypot(q[0].clientX-q[1].clientX,q[0].clientY-q[1].clientY),mx=q=>(q[0].clientX+q[1].clientX)/2,my=q=>(q[0].clientY+q[1].clientY)/2;
-    x+=mx(a)-mx(b);y+=my(a)-my(b);zoom(d(a)/(d(b)||1),mx(a)-r.left,my(a)-r.top)}
-  clamp();move();later()};
-st.onpointerup=st.onpointercancel=e=>pts.delete(e.pointerId);
-st.onwheel=e=>{if(!doc)return;e.preventDefault();if(e.ctrlKey){const r=st.getBoundingClientRect();zoom(Math.exp(-e.deltaY*.01),e.clientX-r.left,e.clientY-r.top)}else{x-=e.deltaX;y-=e.deltaY}clamp();move();later()};
+    t.x+=mx(a)-mx(b);t.y+=my(a)-my(b);zoom(d(a)/(d(b)||1),mx(a)-r.left,my(a)-r.top);vx=vy=0}
+  update()};
+st.onpointerup=st.onpointercancel=e=>{if(!pts.delete(e.pointerId)||pts.size||!t)return;
+  if(e.timeStamp-last>80)vx=vy=0;let prev=performance.now();
+  const step=now=>{const dt=Math.max(0,Math.min(40,now-prev));prev=now;t.x+=vx*dt;t.y+=vy*dt;const f=Math.pow(.995,dt);vx*=f;vy*=f;update();if(Math.hypot(vx,vy)>.05)fling=requestAnimationFrame(step)};
+  fling=requestAnimationFrame(step)};
+st.onwheel=e=>{if(!t)return;e.preventDefault();if(e.ctrlKey){const r=st.getBoundingClientRect();zoom(Math.exp(-e.deltaY*.01),e.clientX-r.left,e.clientY-r.top)}else{t.x-=e.deltaX;t.y-=e.deltaY}update()};
 function close(){menu.hidden=true;$('dots').setAttribute('aria-expanded','false')}
 $('dots').onclick=()=>{menu.hidden=!menu.hidden;$('dots').setAttribute('aria-expanded',!menu.hidden)};
 addEventListener('pointerdown',e=>{if(!menu.contains(e.target)&&e.target!==$('dots'))close()},true);
-$('file').onchange=async e=>{const f=e.target.files[0];close();if(f)load(await f.arrayBuffer());e.target.value=''};
-$('thin').onclick=e=>{thin=!thin;e.currentTarget.setAttribute('aria-pressed',thin);e.currentTarget.textContent=(thin?'✓ ':'')+'خطوط رفيعة';close();draw()};
-$('fit').onclick=()=>{close();if(!doc)return;const mid=st.clientHeight/2;let i=pages.findIndex((p,n)=>py(p,n,s,y)+p.h*s>mid);if(i<0)i=pages.length-1;
-  const p=pages[i];s=Math.min(st.clientWidth/p.w,st.clientHeight/p.h);x=-(maxW-p.w)*s/2+(st.clientWidth-p.w*s)/2;y=(st.clientHeight-p.h*s)/2-p.top*s-i*GAP;draw()};
-addEventListener('resize',later);
+$('file').onchange=async e=>{const files=[...e.target.files];e.target.value='';close();for(const f of files)await load(await f.arrayBuffer(),f.name)};
+$('thin').onclick=e=>{thin=!thin;e.currentTarget.setAttribute('aria-pressed',thin);e.currentTarget.textContent=(thin?'✓ ':'')+'خطوط رفيعة';close();stop();sharp=null;for(const d of tabs)for(const p of d.pages)p.base=null;update()};
+$('fit').onclick=()=>{close();if(!t)return;const mid=st.clientHeight/2;let i=t.pages.findIndex((p,n)=>py(p,n)+p.h*t.s>mid);if(i<0)i=t.pages.length-1;
+  const p=t.pages[i];t.s=Math.min(st.clientWidth/p.w,st.clientHeight/p.h);t.x=-(t.maxW-p.w)*t.s/2+(st.clientWidth-p.w*t.s)/2;t.y=(st.clientHeight-p.h*t.s)/2-p.top*t.s-i*GAP;update()};
+new ResizeObserver(()=>update()).observe(st);
 </script>
 </body>
 </html>
