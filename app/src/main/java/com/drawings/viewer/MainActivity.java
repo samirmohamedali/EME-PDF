@@ -49,7 +49,7 @@ public class MainActivity extends Activity {
             InputStream in = getContentResolver().openInputStream(opened);
             return new WebResourceResponse("application/pdf", null, in);
           }
-          String type = name.endsWith(".js") ? "text/javascript" : "text/html";
+          String type = name.endsWith(".js") ? "text/javascript" : name.endsWith(".wasm") ? "application/wasm" : "text/html";
           return new WebResourceResponse(type, "UTF-8", getAssets().open(name));
         } catch (Exception e) { return null; }
       }
@@ -69,7 +69,7 @@ public class MainActivity extends Activity {
         pending = cb;
         Intent pick = new Intent(Intent.ACTION_GET_CONTENT);
         pick.addCategory(Intent.CATEGORY_OPENABLE);
-        pick.setType("application/pdf");
+        pick.setType("*/*");
         pick.putExtra(Intent.EXTRA_ALLOW_MULTIPLE, true);
         startActivityForResult(pick, 1);
         return true;
