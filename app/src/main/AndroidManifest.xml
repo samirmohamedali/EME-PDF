@@ -1,5 +1,5 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
-  <application android:icon="@mipmap/ic_launcher" android:roundIcon="@mipmap/ic_launcher" android:label="EME PDF Viewer" android:theme="@android:style/Theme.Material.NoActionBar">
+  <application android:icon="@mipmap/ic_launcher" android:roundIcon="@mipmap/ic_launcher" android:label="EME Viewer" android:theme="@android:style/Theme.Material.NoActionBar">
     <activity android:name=".MainActivity" android:exported="true" android:launchMode="singleTask"
         android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboardHidden">
       <intent-filter>
@@ -20,6 +20,11 @@
         <data android:mimeType="application/dxf"/>
         <data android:mimeType="image/vnd.dxf"/>
         <data android:mimeType="application/x-dxf"/>
+        <data android:mimeType="application/step"/>
+        <data android:mimeType="application/STEP"/>
+        <data android:mimeType="model/step"/>
+        <data android:mimeType="application/x-step"/>
+        <data android:mimeType="application/p21"/>
       </intent-filter>
     </activity>
   </application>
