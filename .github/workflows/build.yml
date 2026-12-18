@@ -21,6 +21,13 @@ jobs:
           mkdir -p "$D/dist" "$D/wasm"
           cp package/dist/libredwg-web.js "$D/dist/"
           cp package/wasm/libredwg-web.js package/wasm/libredwg-web.wasm "$D/wasm/"
+      - name: Download 3D engine
+        run: |
+          cd "$RUNNER_TEMP" && mkdir o t && npm pack occt-import-js@0.0.23 three@0.187.0
+          tar xzf occt-import-js-0.0.23.tgz -C o && tar xzf three-0.187.0.tgz -C t
+          A="$GITHUB_WORKSPACE/app/src/main/assets"; mkdir -p "$A/occt" "$A/three"
+          cp o/package/dist/occt-import-js.js o/package/dist/occt-import-js.wasm "$A/occt/"
+          cp t/package/build/three.module.js t/package/build/three.core.js "$A/three/"
       - run: gradle assembleDebug
       - uses: actions/upload-artifact@v4
         with:
